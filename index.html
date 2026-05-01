@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TCP vs UDP Race | West CTA Cybersecurity</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&family=Oxanium:wght@300;400;600;800&family=Syne:wght@400;700;800&family=DM+Mono:wght@300;400;500&family=Courier+Prime:wght@400;700&family=Space+Mono:wght@400;700&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+
+<style>
+/* ============================================================
+   RESET
+   ============================================================ */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+html{scroll-behavior:smooth;}
+
+/* ============================================================
+   THEME 1: MATRIX (default, locked)
+   ============================================================ */
+body.matrix{
+  --bg:#000000;--bg2:#050f05;--bg3:#071207;
+  --primary:#009c00;--primary-dim:#006400;
+  --glow:#00ff41;--glow-rgba:rgba(0,255,65,0.35);
+  --text:#00cc00;--text-dim:#005500;--text-bright:#00ff41;
+  --panel-bg:rgba(0,18,0,0.90);--panel-border:rgba(0,156,0,0.45);
+  --btn-bg:rgba(0,35,0,0.65);--btn-border:rgba(0,156,0,0.5);
+  --btn-hover-bg:rgba(0,60,0,0.8);
+  --tcp-color:#00ff41;--tcp-glow:rgba(0,255,65,0.6);
+  --udp-color:#00ccff;--udp-glow:rgba(0,204,255,0.6);
+  --ack-color:#ffdd00;--drop-color:#ff2222;
+  --track-bg:rgba(0,30,0,0.5);--track-border:rgba(0,156,0,0.3);
+  --font-display:'Orbitron',monospace;--font-body:'Rajdhani',sans-serif;
+  --font-mono:'Share Tech Mono',monospace;
+  --scanline:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.08) 2px,rgba(0,0,0,0.08) 4px);
+}
+
+/* ============================================================
+   THEME 2: TOKYO NEON
+   ============================================================ */
+body.tokyo{
+  --bg:#0a0014;--bg2:#14001f;--bg3:#1a0029;
+  --primary:#ff2d78;--primary-dim:#7a003a;
+  --glow:#00f5ff;--glow-rgba:rgba(0,245,255,0.30);
+  --text:#ff6eb4;--text-dim:#4a0030;--text-bright:#ffffff;
+  --panel-bg:rgba(10,0,22,0.92);--panel-border:rgba(255,45,120,0.40);
+  --btn-bg:rgba(30,0,50,0.70);--btn-border:rgba(255,45,120,0.45);
+  --btn-hover-bg:rgba(50,0,80,0.85);
+  --tcp-color:#ff2d78;--tcp-glow:rgba(255,45,120,0.7);
+  --udp-color:#00f5ff;--udp-glow:rgba(0,245,255,0.7);
+  --ack-color:#f5e642;--drop-color:#ff4500;
+  --track-bg:rgba(20,0,35,0.6);--track-border:rgba(255,45,120,0.25);
+  --font-display:'Orbitron',monospace;--font-body:'Rajdhani',sans-serif;
+  --font-mono:'DM Mono',monospace;
+  --scanline:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.10) 2px,rgba(0,0,0,0.10) 4px);
+}
+
+/* ============================================================
+   THEME 3: SOLAR DRIFT — plasma orange/magenta surprise
+   Hot fusion reactor aesthetic: deep void + superheated plasma arcs
+   ============================================================ */
+body.solar{
+  --bg:#0a0004;--bg2:#120008;--bg3:#1a000c;
+  --primary:#ff5500;--primary-dim:#7a2000;
+  --glow:#ff9900;--glow-rgba:rgba(255,120,0,0.35);
+  --text:#ff7722;--text-dim:#5a1500;--text-bright:#ffcc00;
+  --panel-bg:rgba(15,2,0,0.92);--panel-border:rgba(255,85,0,0.40);
+  --btn-bg:rgba(35,8,0,0.70);--btn-border:rgba(255,85,0,0.45);
+  --btn-hover-bg:rgba(60,15,0,0.85);
+  --tcp-color:#ff5500;--tcp-glow:rgba(255,85,0,0.7);
+  --udp-color:#ff00cc;--udp-glow:rgba(255,0,200,0.7);
+  --ack-color:#ffee00;--drop-color:#ff0033;
+  --track-bg:rgba(25,5,0,0.6);--track-border:rgba(255,85,0,0.25);
+  --font-display:'Orbitron',monospace;--font-body:'Rajdhani',sans-serif;
+  --font-mono:'Space Mono',monospace;
+  --scanline:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,0.10) 2px,rgba(0,0,0,0.10) 4px);
+}
+
+/* ============================================================
+   BASE LAYOUT
+   ============================================================ */
+body{
+  background-color:var(--bg);
+  background-image:var(--scanline);
+  color:var(--text);
+  font-family:var(--font-body);
+  min-height:100vh;
+  display:flex;flex-direction:column;
+  transition:background-color .4s,color .4s;
+}
+
+/* ============================================================
+   HEADER
+   ============================================================ */
+#app-header{
+  position:sticky;top:0;z-index:100;
+  background:var(--panel-bg);
+  border-bottom:1px solid var(--panel-border);
+  backdrop-filter:blur(12px);
+  padding:14px 24px;
+  display:flex;align-items:center;justify-content:space-between;
+  gap:16px;flex-wrap:wrap;
+  box-shadow:0 0 24px var(--glow-rgba);
+}
+.header-title{
+  font-family:var(--font-display);font-size:clamp(14px,2.2vw,22px);
+  font-weight:700;color:var(--text-bright);
+  letter-spacing:.12em;text-transform:uppercase;
+  text-shadow:0 0 12px var(--glow);
+}
+.cursor::after{content:'_';animation:blink 1s step-end infinite;color:var(--glow);}
+@keyframes blink{0%,100%{opacity:1;}50%{opacity:0;}}
+.header-sub{
+  font-family:var(--font-mono);font-size:11px;
+  color:var(--text-dim);letter-spacing:.08em;margin-top:3px;
+}
+.theme-switcher{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.theme-label{font-family:var(--font-mono);font-size:11px;color:var(--text-dim);letter-spacing:.1em;}
+.theme-btn{
+  font-family:var(--font-mono);font-size:11px;
+  background:var(--btn-bg);border:1px solid var(--btn-border);
+  color:var(--text);padding:5px 12px;cursor:pointer;
+  letter-spacing:.08em;transition:all .2s;
+  text-transform:uppercase;
+}
+.theme-btn:hover{background:var(--btn-hover-bg);color:var(--text-bright);box-shadow:0 0 8px var(--glow-rgba);}
+.theme-btn.active{
+  background:var(--primary-dim);border-color:var(--glow);
+  color:var(--text-bright);box-shadow:0 0 10px var(--glow-rgba);
+}
+
+/* ============================================================
+   MAIN
+   ============================================================ */
+#main-content{
+  flex:1;display:flex;flex-direction:column;gap:0;
+  padding:0;max-width:1280px;margin:0 auto;width:100%;
+}
+
+/* ============================================================
+   SCENARIO SELECTOR
+   ============================================================ */
+#scenario-bar{
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+  padding:16px 24px;border-bottom:1px solid var(--panel-border);
+  background:var(--bg2);
+}
+.scenario-label{font-family:var(--font-mono);font-size:11px;color:var(--text-dim);letter-spacing:.1em;margin-right:4px;}
+.scenario-btn{
+  font-family:var(--font-body);font-size:13px;font-weight:600;
+  background:var(--btn-bg);border:1px solid var(--btn-border);
+  color:var(--text);padding:6px 14px;cursor:pointer;
+  letter-spacing:.05em;transition:all .2s;text-transform:uppercase;
+}
+.scenario-btn:hover{background:var(--btn-hover-bg);color:var(--text-bright);}
+.scenario-btn.active{
+  border-color:var(--glow);color:var(--glow);
+  box-shadow:0 0 10px var(--glow-rgba);background:var(--btn-hover-bg);
+}
+
+/* ============================================================
+   SCENARIO INFO
+   ============================================================ */
+#scenario-info{
+  background:var(--bg3);border-bottom:1px solid var(--panel-border);
+  padding:14px 24px;display:grid;grid-template-columns:1fr 1fr;gap:16px;
+}
+@media(max-width:640px){#scenario-info{grid-template-columns:1fr;}}
+.info-block{display:flex;flex-direction:column;gap:4px;}
+.info-proto{
+  font-family:var(--font-display);font-size:13px;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;
+}
+.info-proto.tcp{color:var(--tcp-color);text-shadow:0 0 8px var(--tcp-glow);}
+.info-proto.udp{color:var(--udp-color);text-shadow:0 0 8px var(--udp-glow);}
+.info-text{font-family:var(--font-body);font-size:14px;color:var(--text);line-height:1.5;}
+.info-badge{
+  display:inline-block;font-family:var(--font-mono);font-size:10px;
+  padding:2px 8px;margin-top:4px;letter-spacing:.08em;
+  border:1px solid;text-transform:uppercase;
+}
+.badge-tcp{border-color:var(--tcp-color);color:var(--tcp-color);background:rgba(0,0,0,0.3);}
+.badge-udp{border-color:var(--udp-color);color:var(--udp-color);background:rgba(0,0,0,0.3);}
+
+/* ============================================================
+   RACE ARENA
+   ============================================================ */
+#race-arena{
+  padding:20px 24px;display:flex;flex-direction:column;gap:16px;
+  background:var(--bg);
+}
+.arena-controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;}
+.ctrl-btn{
+  font-family:var(--font-display);font-size:12px;font-weight:700;
+  padding:8px 22px;cursor:pointer;text-transform:uppercase;
+  letter-spacing:.1em;border:1px solid;transition:all .25s;
+}
+.ctrl-btn.start{
+  background:var(--primary-dim);border-color:var(--glow);
+  color:var(--text-bright);box-shadow:0 0 14px var(--glow-rgba);
+}
+.ctrl-btn.start:hover{box-shadow:0 0 22px var(--glow-rgba);filter:brightness(1.2);}
+.ctrl-btn.start:disabled{opacity:.4;cursor:not-allowed;box-shadow:none;}
+.ctrl-btn.reset-btn{
+  background:var(--btn-bg);border-color:var(--btn-border);color:var(--text);
+}
+.ctrl-btn.reset-btn:hover{background:var(--btn-hover-bg);color:var(--text-bright);}
+.speed-wrap{display:flex;align-items:center;gap:8px;margin-left:auto;}
+.speed-label{font-family:var(--font-mono);font-size:11px;color:var(--text-dim);}
+.speed-select{
+  font-family:var(--font-mono);font-size:12px;background:var(--btn-bg);
+  border:1px solid var(--btn-border);color:var(--text);padding:5px 10px;cursor:pointer;
+}
+.packet-loss-wrap{display:flex;align-items:center;gap:8px;}
+.packet-loss-label{font-family:var(--font-mono);font-size:11px;color:var(--text-dim);}
+.packet-loss-range{accent-color:var(--primary);cursor:pointer;}
+
+/* TRACKS */
+.tracks{display:flex;flex-direction:column;gap:12px;}
+.track-row{display:flex;align-items:center;gap:12px;}
+.track-proto-label{
+  font-family:var(--font-display);font-size:12px;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;width:52px;flex-shrink:0;
+  text-align:center;
+}
+.track-proto-label.tcp{color:var(--tcp-color);text-shadow:0 0 8px var(--tcp-glow);}
+.track-proto-label.udp{color:var(--udp-color);text-shadow:0 0 8px var(--udp-glow);}
+
+.track-outer{
+  flex:1;height:64px;position:relative;overflow:hidden;
+  background:var(--track-bg);border:1px solid var(--track-border);
+}
+/* lane dividers */
+.track-outer::before{
+  content:'';position:absolute;top:50%;left:0;right:0;
+  border-top:1px dashed var(--track-border);transform:translateY(-50%);
+}
+/* destination flag */
+.track-outer::after{
+  content:'▶';position:absolute;right:8px;top:50%;transform:translateY(-50%);
+  font-size:18px;color:var(--glow);opacity:.5;
+  text-shadow:0 0 6px var(--glow);
+}
+.track-label-start{
+  position:absolute;left:6px;top:50%;transform:translateY(-50%);
+  font-family:var(--font-mono);font-size:9px;color:var(--text-dim);letter-spacing:.06em;
+}
+
+/* Packets */
+.packet{
+  position:absolute;top:50%;transform:translateY(-50%);
+  width:28px;height:20px;display:flex;align-items:center;justify-content:center;
+  font-family:var(--font-mono);font-size:8px;font-weight:700;
+  border:1px solid;border-radius:1px;letter-spacing:0;
+  transition:left 0s;pointer-events:none;
+}
+.packet.tcp-pkt{
+  border-color:var(--tcp-color);color:var(--tcp-color);
+  background:rgba(0,0,0,0.7);box-shadow:0 0 6px var(--tcp-glow);
+}
+.packet.udp-pkt{
+  border-color:var(--udp-color);color:var(--udp-color);
+  background:rgba(0,0,0,0.7);box-shadow:0 0 6px var(--udp-glow);
+}
+.packet.ack-pkt{
+  border-color:var(--ack-color);color:var(--ack-color);
+  background:rgba(0,0,0,0.7);box-shadow:0 0 6px rgba(255,220,0,0.6);
+  width:22px;height:16px;font-size:7px;
+}
+.packet.dropped{
+  border-color:var(--drop-color)!important;color:var(--drop-color)!important;
+  box-shadow:0 0 8px rgba(255,30,30,0.7)!important;
+  animation:dropFlash .3s ease;
+}
+@keyframes dropFlash{0%,100%{opacity:1;}50%{opacity:.1;}}
+.packet.retrans{animation:retransPulse .5s ease;}
+@keyframes retransPulse{0%{box-shadow:0 0 4px var(--tcp-glow);}50%{box-shadow:0 0 20px var(--tcp-glow);}100%{box-shadow:0 0 6px var(--tcp-glow);}}
+
+/* HANDSHAKE OVERLAY */
+.handshake-overlay{
+  position:absolute;top:0;left:0;right:0;bottom:0;
+  background:var(--panel-bg);display:flex;align-items:center;
+  justify-content:center;gap:6px;z-index:10;
+  font-family:var(--font-mono);font-size:11px;letter-spacing:.06em;
+  color:var(--tcp-color);opacity:0;pointer-events:none;
+  transition:opacity .2s;
+}
+.handshake-overlay.visible{opacity:1;}
+.hs-step{padding:3px 8px;border:1px solid var(--tcp-color);font-size:10px;}
+.hs-arrow{color:var(--text-dim);font-size:12px;}
+
+/* TRACK STATS */
+.track-stats{
+  width:110px;flex-shrink:0;
+  font-family:var(--font-mono);font-size:10px;
+  display:flex;flex-direction:column;gap:3px;
+  color:var(--text-dim);
+}
+.stat-row{display:flex;justify-content:space-between;gap:4px;}
+.stat-val{color:var(--text);}
+.stat-val.tcp-val{color:var(--tcp-color);}
+.stat-val.udp-val{color:var(--udp-color);}
+
+/* ============================================================
+   EVENT LOG
+   ============================================================ */
+#event-log-section{
+  padding:16px 24px;border-top:1px solid var(--panel-border);
+  background:var(--bg2);
+}
+.log-header{
+  font-family:var(--font-display);font-size:11px;letter-spacing:.12em;
+  color:var(--text-dim);text-transform:uppercase;margin-bottom:8px;
+}
+#event-log{
+  font-family:var(--font-mono);font-size:11px;
+  height:120px;overflow-y:auto;
+  display:flex;flex-direction:column;gap:3px;
+  padding:8px 10px;background:rgba(0,0,0,0.4);
+  border:1px solid var(--panel-border);
+}
+#event-log::-webkit-scrollbar{width:4px;}
+#event-log::-webkit-scrollbar-track{background:transparent;}
+#event-log::-webkit-scrollbar-thumb{background:var(--primary-dim);}
+.log-entry{display:flex;gap:8px;align-items:flex-start;}
+.log-time{color:var(--text-dim);flex-shrink:0;font-size:10px;}
+.log-msg{color:var(--text);}
+.log-msg.tcp{color:var(--tcp-color);}
+.log-msg.udp{color:var(--udp-color);}
+.log-msg.ack{color:var(--ack-color);}
+.log-msg.drop{color:var(--drop-color);}
+.log-msg.sys{color:var(--text-dim);}
+
+/* ============================================================
+   SCOREBOARD
+   ============================================================ */
+#scoreboard{
+  padding:16px 24px;border-top:1px solid var(--panel-border);
+  background:var(--bg3);display:flex;gap:16px;flex-wrap:wrap;align-items:center;
+}
+.score-card{
+  flex:1;min-width:180px;padding:14px 16px;
+  background:var(--panel-bg);border:1px solid var(--panel-border);
+  display:flex;flex-direction:column;gap:6px;
+}
+.score-proto{
+  font-family:var(--font-display);font-size:13px;font-weight:700;
+  letter-spacing:.1em;text-transform:uppercase;
+}
+.score-proto.tcp{color:var(--tcp-color);text-shadow:0 0 8px var(--tcp-glow);}
+.score-proto.udp{color:var(--udp-color);text-shadow:0 0 8px var(--udp-glow);}
+.score-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;}
+.score-metric{font-family:var(--font-mono);font-size:10px;color:var(--text-dim);}
+.score-value{font-family:var(--font-mono);font-size:14px;font-weight:700;}
+.score-value.tcp{color:var(--tcp-color);}
+.score-value.udp{color:var(--udp-color);}
+.verdict-box{
+  flex:1;min-width:220px;padding:14px 16px;
+  background:var(--panel-bg);border:1px solid var(--panel-border);
+  display:flex;flex-direction:column;gap:6px;justify-content:center;
+}
+.verdict-title{font-family:var(--font-display);font-size:11px;color:var(--text-dim);letter-spacing:.1em;}
+.verdict-text{font-family:var(--font-body);font-size:15px;font-weight:600;color:var(--text-bright);line-height:1.4;}
+
+/* ============================================================
+   CONCEPTS PANEL
+   ============================================================ */
+#concepts-panel{
+  padding:16px 24px;border-top:1px solid var(--panel-border);
+  background:var(--bg);display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;
+}
+.concept-card{
+  padding:14px;background:var(--panel-bg);border:1px solid var(--panel-border);
+  border-left:3px solid var(--primary);
+  display:flex;flex-direction:column;gap:6px;
+  transition:box-shadow .2s;
+}
+.concept-card:hover{box-shadow:0 0 14px var(--glow-rgba);}
+.concept-title{font-family:var(--font-display);font-size:11px;letter-spacing:.1em;color:var(--text-bright);}
+.concept-body{font-family:var(--font-body);font-size:13px;line-height:1.55;color:var(--text);}
+.concept-tag{
+  display:inline-block;font-family:var(--font-mono);font-size:9px;
+  padding:2px 6px;border:1px solid var(--primary);
+  color:var(--primary);letter-spacing:.08em;text-transform:uppercase;
+  align-self:flex-start;
+}
+
+/* ============================================================
+   FOOTER
+   ============================================================ */
+footer{
+  text-align:center;padding:10px;
+  font-family:var(--font-mono);font-size:10px;
+  color:var(--text-dim);border-top:1px solid var(--panel-border);
+  background:var(--bg2);letter-spacing:.06em;
+}
+
+/* ============================================================
+   ANIMATIONS
+   ============================================================ */
+@keyframes slideIn{from{opacity:0;transform:translateY(-6px);}to{opacity:1;transform:none;}}
+
+</style>
+</head>
+<body class="matrix">
+
+<!-- ===================== HEADER ===================== -->
+<header id="app-header">
+  <div>
+    <div class="header-title">TCP vs UDP Race Simulator<span class="cursor"></span></div>
+    <div class="header-sub">// CompTIA Network+ N10-009 Aligned // West CTA Cybersecurity</div>
+  </div>
+  <div class="theme-switcher">
+    <span class="theme-label">THEME:</span>
+    <button class="theme-btn active" onclick="setTheme('matrix',this)">Matrix</button>
+    <button class="theme-btn" onclick="setTheme('tokyo',this)">Tokyo</button>
+    <button class="theme-btn" onclick="setTheme('solar',this)">Solar Drift</button>
+  </div>
+</header>
+
+<!-- ===================== SCENARIO BAR ===================== -->
+<div id="scenario-bar">
+  <span class="scenario-label">SCENARIO:</span>
+  <button class="scenario-btn active" onclick="loadScenario('web',this)">Web Page (HTTP)</button>
+  <button class="scenario-btn" onclick="loadScenario('video',this)">Video Stream</button>
+  <button class="scenario-btn" onclick="loadScenario('dns',this)">DNS Lookup</button>
+  <button class="scenario-btn" onclick="loadScenario('gaming',this)">Online Gaming</button>
+  <button class="scenario-btn" onclick="loadScenario('voip',this)">VoIP Call</button>
+  <button class="scenario-btn" onclick="loadScenario('email',this)">Email (SMTP)</button>
+</div>
+
+<!-- ===================== SCENARIO INFO ===================== -->
+<div id="scenario-info">
+  <div class="info-block">
+    <div class="info-proto tcp">TCP — Transmission Control Protocol</div>
+    <div id="tcp-scenario-text" class="info-text">Loading scenario...</div>
+    <span class="info-badge badge-tcp" id="tcp-verdict-badge">RELIABLE</span>
+  </div>
+  <div class="info-block">
+    <div class="info-proto udp">UDP — User Datagram Protocol</div>
+    <div id="udp-scenario-text" class="info-text">Loading scenario...</div>
+    <span class="info-badge badge-udp" id="udp-verdict-badge">FAST</span>
+  </div>
+</div>
+
+<!-- ===================== RACE ARENA ===================== -->
+<div id="race-arena">
+
+  <div class="arena-controls">
+    <button class="ctrl-btn start" id="start-btn" onclick="startRace()">▶ RUN SIMULATION</button>
+    <button class="ctrl-btn reset-btn" onclick="resetRace()">↺ RESET</button>
+    <div class="packet-loss-wrap">
+      <span class="packet-loss-label">PACKET LOSS: <span id="loss-pct">20</span>%</span>
+      <input class="packet-loss-range" type="range" min="0" max="60" value="20" id="loss-slider" oninput="updateLoss(this.value)">
+    </div>
+    <div class="speed-wrap">
+      <span class="speed-label">SPEED:</span>
+      <select class="speed-select" id="speed-select">
+        <option value="1">1× Normal</option>
+        <option value="1.5">1.5× Fast</option>
+        <option value="2" selected>2× Faster</option>
+        <option value="3">3× Turbo</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- TRACKS -->
+  <div class="tracks">
+
+    <!-- TCP TRACK -->
+    <div class="track-row">
+      <div class="track-proto-label tcp">TCP</div>
+      <div class="track-outer" id="tcp-track">
+        <span class="track-label-start">CLIENT</span>
+        <div class="handshake-overlay" id="hs-overlay">
+          <span class="hs-step">SYN</span>
+          <span class="hs-arrow">→</span>
+          <span class="hs-step">SYN-ACK</span>
+          <span class="hs-arrow">→</span>
+          <span class="hs-step">ACK</span>
+        </div>
+      </div>
+      <div class="track-stats" id="tcp-stats">
+        <div class="stat-row"><span>SENT</span><span class="stat-val tcp-val" id="tcp-sent">0</span></div>
+        <div class="stat-row"><span>ACKED</span><span class="stat-val tcp-val" id="tcp-acked">0</span></div>
+        <div class="stat-row"><span>RETRANS</span><span class="stat-val" id="tcp-retrans">0</span></div>
+        <div class="stat-row"><span>TIME</span><span class="stat-val tcp-val" id="tcp-time">—</span></div>
+      </div>
+    </div>
+
+    <!-- UDP TRACK -->
+    <div class="track-row">
+      <div class="track-proto-label udp">UDP</div>
+      <div class="track-outer" id="udp-track">
+        <span class="track-label-start">CLIENT</span>
+      </div>
+      <div class="track-stats" id="udp-stats">
+        <div class="stat-row"><span>SENT</span><span class="stat-val udp-val" id="udp-sent">0</span></div>
+        <div class="stat-row"><span>RCVD</span><span class="stat-val udp-val" id="udp-rcvd">0</span></div>
+        <div class="stat-row"><span>LOST</span><span class="stat-val" id="udp-lost">0</span></div>
+        <div class="stat-row"><span>TIME</span><span class="stat-val udp-val" id="udp-time">—</span></div>
+      </div>
+    </div>
+
+  </div><!-- /tracks -->
+</div><!-- /race-arena -->
+
+<!-- ===================== EVENT LOG ===================== -->
+<div id="event-log-section">
+  <div class="log-header">// EVENT LOG</div>
+  <div id="event-log">
+    <div class="log-entry"><span class="log-time">[READY]</span><span class="log-msg sys">Select a scenario and press RUN SIMULATION.</span></div>
+  </div>
+</div>
+
+<!-- ===================== SCOREBOARD ===================== -->
+<div id="scoreboard">
+  <div class="score-card">
+    <div class="score-proto tcp">TCP</div>
+    <div class="score-grid">
+      <span class="score-metric">Delivered</span><span class="score-value tcp" id="sc-tcp-del">—</span>
+      <span class="score-metric">Retransmits</span><span class="score-value tcp" id="sc-tcp-ret">—</span>
+      <span class="score-metric">Latency</span><span class="score-value tcp" id="sc-tcp-lat">—</span>
+      <span class="score-metric">Reliable?</span><span class="score-value tcp" id="sc-tcp-rel">—</span>
+    </div>
+  </div>
+  <div class="score-card">
+    <div class="score-proto udp">UDP</div>
+    <div class="score-grid">
+      <span class="score-metric">Delivered</span><span class="score-value udp" id="sc-udp-del">—</span>
+      <span class="score-metric">Dropped</span><span class="score-value udp" id="sc-udp-drop">—</span>
+      <span class="score-metric">Latency</span><span class="score-value udp" id="sc-udp-lat">—</span>
+      <span class="score-metric">Reliable?</span><span class="score-value udp" id="sc-udp-rel">—</span>
+    </div>
+  </div>
+  <div class="verdict-box">
+    <div class="verdict-title">// VERDICT</div>
+    <div class="verdict-text" id="verdict-text">Run the simulation to see the analysis.</div>
+  </div>
+</div>
+
+<!-- ===================== CONCEPTS PANEL ===================== -->
+<div id="concepts-panel">
+  <div class="concept-card">
+    <div class="concept-title">Three-Way Handshake</div>
+    <div class="concept-body">TCP requires SYN → SYN-ACK → ACK before any data flows. This guarantees both sides are ready but adds latency before transmission begins.</div>
+    <span class="concept-tag">TCP Only</span>
+  </div>
+  <div class="concept-card">
+    <div class="concept-title">Acknowledgments (ACKs)</div>
+    <div class="concept-body">Every TCP packet must be acknowledged by the receiver. If no ACK arrives within the timeout, the sender retransmits that packet — guaranteeing delivery.</div>
+    <span class="concept-tag">TCP Only</span>
+  </div>
+  <div class="concept-card">
+    <div class="concept-title">Fire-and-Forget</div>
+    <div class="concept-body">UDP sends packets with no handshake, no ACKs, and no retransmission. Packets that are lost are simply gone — but transmission is immediate and fast.</div>
+    <span class="concept-tag">UDP Only</span>
+  </div>
+  <div class="concept-card">
+    <div class="concept-title">Sequence Numbers</div>
+    <div class="concept-body">TCP numbers every byte of data so the receiver can reassemble segments in the correct order, even if packets arrive out of sequence.</div>
+    <span class="concept-tag">TCP Only</span>
+  </div>
+  <div class="concept-card">
+    <div class="concept-title">Connectionless Protocol</div>
+    <div class="concept-body">UDP is connectionless — there is no established session. Each datagram is an independent message. This is why DNS queries and video streams use UDP.</div>
+    <span class="concept-tag">UDP Only</span>
+  </div>
+  <div class="concept-card">
+    <div class="concept-title">Speed vs Reliability</div>
+    <div class="concept-body">TCP guarantees all data arrives intact but adds overhead. UDP is lean and fast but may lose packets. Neither is "better" — it depends entirely on the application's needs.</div>
+    <span class="concept-tag">N+ Core</span>
+  </div>
+</div>
+
+<footer>West CTA Cybersecurity · CyberSpesh · TCP vs UDP Race Simulator · N10-009</footer>
+
+<script>
+/* ============================================================
+   THEME
+   ============================================================ */
+function setTheme(t,btn){
+  document.body.className=t;
+  document.querySelectorAll('.theme-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+/* ============================================================
+   SCENARIO DATA
+   ============================================================ */
+const SCENARIOS={
+  web:{
+    label:'Web Page (HTTP/HTTPS)',
+    totalPackets:8,
+    tcpUse:true,udpUse:false,
+    realProto:'TCP 80 / TCP 443',
+    tcpText:'HTTP uses TCP so the full page arrives intact. Every packet is acknowledged — a missing image or script would break the page.',
+    udpText:'HTTP does NOT use UDP (traditional). Even one dropped packet could corrupt the HTML, scripts, or images the browser needs to render.',
+    tcpBadge:'CORRECT CHOICE',udpBadge:'NOT USED HERE',
+    verdict:(t,u,loss)=>`TCP is the right call for web browsing — every byte of HTML, CSS, and JS must arrive. With ${loss}% packet loss, TCP retransmitted ${t.retrans} packet(s) to guarantee delivery. UDP would have left the page broken.`
+  },
+  video:{
+    label:'Video Streaming',
+    totalPackets:10,
+    tcpUse:false,udpUse:true,
+    realProto:'UDP (RTP / QUIC)',
+    tcpText:'TCP could work but retransmissions cause buffering stalls. A retransmitted frame from 2 seconds ago is useless — the viewer has already moved on.',
+    udpText:'Video streaming uses UDP. A few dropped frames are invisible — the video just continues. Speed and real-time delivery matter far more than 100% accuracy.',
+    tcpBadge:'CAUSES BUFFERING',udpBadge:'CORRECT CHOICE',
+    verdict:(t,u,loss)=>`UDP wins for video streaming. ${u.lost} frame(s) were dropped but playback continued uninterrupted. TCP's retransmissions would have stalled the buffer by ~${t.retrans*200}ms — visible as freezing.`
+  },
+  dns:{
+    label:'DNS Lookup',
+    totalPackets:2,
+    tcpUse:false,udpUse:true,
+    realProto:'UDP port 53 (TCP for zone transfers)',
+    tcpText:'DNS uses UDP for standard queries. TCP adds a 3-way handshake which roughly doubles the time for a simple 2-packet transaction — overkill for a quick name lookup.',
+    udpText:'DNS queries are tiny (usually <512 bytes) and a retry is easy if the response is lost. UDP port 53 is the standard — fast, lightweight, stateless.',
+    tcpBadge:'SLOWER FOR QUERIES',udpBadge:'CORRECT CHOICE',
+    verdict:(t,u,loss)=>`UDP is perfect for DNS — small packets, one request, one reply. A TCP handshake would add ${Math.floor(Math.random()*10+8)}ms of overhead for every domain lookup. If UDP fails, the resolver simply retries.`
+  },
+  gaming:{
+    label:'Online Gaming',
+    totalPackets:12,
+    tcpUse:false,udpUse:true,
+    realProto:'UDP (custom game protocol)',
+    tcpText:'TCP retransmissions cause lag spikes — if a position update packet is resent 200ms later, the game world jumps. Players call this "rubber banding."',
+    udpText:'Games use UDP so position, aim, and action data is sent at 60+ packets/sec. Stale packets are dropped — only the latest game state matters.',
+    tcpBadge:'CAUSES LAG SPIKES',udpBadge:'CORRECT CHOICE',
+    verdict:(t,u,loss)=>`UDP keeps the game responsive. ${u.lost} position update(s) were lost but the game moved on to newer state. TCP would have caused ${t.retrans} lag spike(s), each adding ~150ms of stutter.`
+  },
+  voip:{
+    label:'VoIP Call (Voice)',
+    totalPackets:10,
+    tcpUse:false,udpUse:true,
+    realProto:'UDP (RTP port 5004)',
+    tcpText:'Voice calls can\'t wait for TCP retransmissions. A repeated audio packet from 300ms ago makes no sense in a real-time conversation — it just creates noise.',
+    udpText:'VoIP uses RTP over UDP. Dropped packets produce a tiny audio glitch, but a TCP retransmission would cause the voice to skip forward awkwardly mid-sentence.',
+    tcpBadge:'BREAKS REAL-TIME',udpBadge:'CORRECT CHOICE',
+    verdict:(t,u,loss)=>`UDP is essential for voice. ${u.lost} audio frame(s) produced a brief crackle but the call continued in real-time. TCP's retransmit delay would have caused ${t.retrans} noticeable voice stutter(s).`
+  },
+  email:{
+    label:'Email (SMTP)',
+    totalPackets:6,
+    tcpUse:true,udpUse:false,
+    realProto:'TCP port 25 / 587 / 465',
+    tcpText:'Email MUST use TCP. Every byte of your message, attachment, and headers must arrive in order and intact. A missing packet could corrupt an attachment or truncate a message.',
+    udpText:'Email does NOT use UDP. Losing even one packet in an email body could corrupt the entire message or attachment. Reliability is non-negotiable for SMTP.',
+    tcpBadge:'CORRECT CHOICE',udpBadge:'NOT USED HERE',
+    verdict:(t,u,loss)=>`TCP guaranteed your email arrived intact. Even with ${loss}% loss on the network, all ${t.acked} packets were acknowledged and retransmitted as needed. UDP would risk data corruption in every email sent.`
+  }
+};
+
+/* ============================================================
+   SIMULATION STATE
+   ============================================================ */
+let currentScenario='web';
+let simRunning=false;
+let simTimers=[];
+let raceStart=0;
+
+// Live counters
+let tcpSent=0,tcpAcked=0,tcpRetrans=0,tcpDoneTime=null;
+let udpSent=0,udpRcvd=0,udpLost=0,udpDoneTime=null;
+
+/* ============================================================
+   SCENARIO LOAD
+   ============================================================ */
+function loadScenario(key,btn){
+  if(simRunning)return;
+  currentScenario=key;
+  document.querySelectorAll('.scenario-btn').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  const s=SCENARIOS[key];
+  document.getElementById('tcp-scenario-text').textContent=s.tcpText;
+  document.getElementById('udp-scenario-text').textContent=s.udpText;
+  document.getElementById('tcp-verdict-badge').textContent=s.tcpBadge;
+  document.getElementById('udp-verdict-badge').textContent=s.udpBadge;
+  resetRace();
+}
+
+/* ============================================================
+   UTILITY
+   ============================================================ */
+function updateLoss(v){document.getElementById('loss-pct').textContent=v;}
+function getLoss(){return parseInt(document.getElementById('loss-slider').value)/100;}
+function getSpeed(){return parseFloat(document.getElementById('speed-select').value);}
+
+function log(msg,cls=''){
+  const el=document.getElementById('event-log');
+  const t=simRunning?((Date.now()-raceStart)/1000).toFixed(2):'--';
+  const entry=document.createElement('div');
+  entry.className='log-entry';
+  entry.innerHTML=`<span class="log-time">[${t}s]</span><span class="log-msg ${cls}">${msg}</span>`;
+  el.appendChild(entry);
+  el.scrollTop=el.scrollHeight;
+}
+
+function delay(ms){return new Promise(r=>simTimers.push(setTimeout(r,ms)));}
+function dly(ms){return delay(ms/getSpeed());}
+
+function randBool(pTrue){return Math.random()<pTrue;}
+
+function makePacket(track,label,cls,startPct,targetPct){
+  const t=document.getElementById(track);
+  const pkt=document.createElement('div');
+  pkt.className=`packet ${cls}`;
+  pkt.textContent=label;
+  pkt.style.left=startPct+'%';
+  t.appendChild(pkt);
+  return pkt;
+}
+
+function animatePacket(pkt,fromPct,toPct,durationMs,reverse=false){
+  return new Promise(r=>{
+    const startTime=performance.now();
+    function frame(now){
+      const prog=Math.min((now-startTime)/durationMs,1);
+      const eased=prog<.5?2*prog*prog:1-Math.pow(-2*prog+2,2)/2;
+      pkt.style.left=(fromPct+(toPct-fromPct)*eased)+'%';
+      if(prog<1)requestAnimationFrame(frame);
+      else r();
+    }
+    requestAnimationFrame(frame);
+  });
+}
+
+function removePkt(pkt){if(pkt&&pkt.parentNode)pkt.parentNode.removeChild(pkt);}
+
+/* ============================================================
+   STATS UPDATE
+   ============================================================ */
+function updateStats(){
+  document.getElementById('tcp-sent').textContent=tcpSent;
+  document.getElementById('tcp-acked').textContent=tcpAcked;
+  document.getElementById('tcp-retrans').textContent=tcpRetrans;
+  document.getElementById('udp-sent').textContent=udpSent;
+  document.getElementById('udp-rcvd').textContent=udpRcvd;
+  document.getElementById('udp-lost').textContent=udpLost;
+}
+
+/* ============================================================
+   TCP SIMULATION
+   ============================================================ */
+async function runTCP(nPackets,lossRate){
+  // Handshake
+  const hs=document.getElementById('hs-overlay');
+  hs.classList.add('visible');
+  log('TCP → SYN sent to server','tcp');
+  await dly(300);
+  log('TCP ← SYN-ACK received','ack');
+  await dly(300);
+  log('TCP → ACK sent — connection ESTABLISHED','tcp');
+  await dly(400);
+  hs.classList.remove('visible');
+
+  // Send packets
+  for(let i=1;i<=nPackets;i++){
+    if(!simRunning)break;
+    tcpSent++;updateStats();
+
+    const dropped=randBool(lossRate);
+    const pkt=makePacket('tcp-track',`P${i}`,'tcp-pkt',2,95);
+    log(`TCP → Packet ${i} sent`,'tcp');
+
+    if(dropped){
+      // animate halfway then drop
+      await animatePacket(pkt,2,50,500);
+      pkt.classList.add('dropped');
+      log(`✗ Packet ${i} DROPPED — awaiting timeout`,'drop');
+      await dly(600);
+      removePkt(pkt);
+
+      // retransmit
+      tcpRetrans++;updateStats();
+      const retPkt=makePacket('tcp-track',`P${i}R`,'tcp-pkt retrans',2,95);
+      log(`TCP → Retransmit Packet ${i}`,'tcp');
+      await animatePacket(retPkt,2,95,800);
+      tcpAcked++;updateStats();
+      // ACK back
+      const ackPkt=makePacket('tcp-track','ACK','ack-pkt',93,2);
+      log(`TCP ← ACK for Packet ${i}`,'ack');
+      await Promise.all([
+        animatePacket(retPkt,95,105,200),
+        animatePacket(ackPkt,93,2,500)
+      ]);
+      removePkt(retPkt);removePkt(ackPkt);
+    } else {
+      await animatePacket(pkt,2,95,700);
+      tcpAcked++;updateStats();
+      const ackPkt=makePacket('tcp-track','ACK','ack-pkt',93,2);
+      log(`TCP ← ACK ${i} received`,'ack');
+      await Promise.all([
+        animatePacket(pkt,95,105,200),
+        animatePacket(ackPkt,93,2,450)
+      ]);
+      removePkt(pkt);removePkt(ackPkt);
+    }
+    await dly(180);
+  }
+  tcpDoneTime=(Date.now()-raceStart)/1000;
+  document.getElementById('tcp-time').textContent=tcpDoneTime.toFixed(2)+'s';
+  log(`TCP ✓ All ${nPackets} packets delivered in ${tcpDoneTime.toFixed(2)}s`,'tcp');
+}
+
+/* ============================================================
+   UDP SIMULATION
+   ============================================================ */
+async function runUDP(nPackets,lossRate){
+  // No handshake — fire immediately
+  log('UDP → No handshake. Firing packets immediately.','udp');
+
+  for(let i=1;i<=nPackets;i++){
+    if(!simRunning)break;
+    udpSent++;updateStats();
+
+    const dropped=randBool(lossRate);
+    const pkt=makePacket('udp-track',`D${i}`,'udp-pkt',2,95);
+    log(`UDP → Datagram ${i} sent`,'udp');
+
+    if(dropped){
+      await animatePacket(pkt,2,45,300);
+      pkt.classList.add('dropped');
+      log(`✗ Datagram ${i} LOST — no retransmit`,'drop');
+      udpLost++;updateStats();
+      await dly(150);
+      removePkt(pkt);
+    } else {
+      await animatePacket(pkt,2,95,350);
+      udpRcvd++;updateStats();
+      log(`UDP ✓ Datagram ${i} received`,'udp');
+      await animatePacket(pkt,95,105,150);
+      removePkt(pkt);
+    }
+    await dly(80);
+  }
+  udpDoneTime=(Date.now()-raceStart)/1000;
+  document.getElementById('udp-time').textContent=udpDoneTime.toFixed(2)+'s';
+  log(`UDP ✓ Done in ${udpDoneTime.toFixed(2)}s — ${udpLost} datagrams lost permanently.`,'udp');
+}
+
+/* ============================================================
+   START RACE
+   ============================================================ */
+async function startRace(){
+  if(simRunning)return;
+  simRunning=true;
+  document.getElementById('start-btn').disabled=true;
+  raceStart=Date.now();
+
+  // Reset counters
+  tcpSent=tcpAcked=tcpRetrans=0;
+  udpSent=udpRcvd=udpLost=0;
+  tcpDoneTime=udpDoneTime=null;
+  updateStats();
+
+  // Clear log
+  document.getElementById('event-log').innerHTML='';
+
+  const s=SCENARIOS[currentScenario];
+  const loss=getLoss();
+  log(`▶ Starting: ${s.label} | Loss: ${Math.round(loss*100)}% | Speed: ${getSpeed()}×`,'sys');
+
+  await Promise.all([
+    runTCP(s.totalPackets,loss),
+    runUDP(s.totalPackets,loss)
+  ]);
+
+  // Scoreboard
+  document.getElementById('sc-tcp-del').textContent=`${tcpAcked}/${s.totalPackets}`;
+  document.getElementById('sc-tcp-ret').textContent=tcpRetrans;
+  document.getElementById('sc-tcp-lat').textContent=tcpDoneTime?tcpDoneTime.toFixed(2)+'s':'—';
+  document.getElementById('sc-tcp-rel').textContent='✓ 100%';
+
+  const udpPct=Math.round((udpRcvd/s.totalPackets)*100);
+  document.getElementById('sc-udp-del').textContent=`${udpRcvd}/${s.totalPackets}`;
+  document.getElementById('sc-udp-drop').textContent=udpLost;
+  document.getElementById('sc-udp-lat').textContent=udpDoneTime?udpDoneTime.toFixed(2)+'s':'—';
+  document.getElementById('sc-udp-rel').textContent=udpLost>0?`✗ ${udpPct}%`:'✓ 100%';
+
+  document.getElementById('verdict-text').textContent=s.verdict(
+    {acked:tcpAcked,retrans:tcpRetrans,time:tcpDoneTime},
+    {rcvd:udpRcvd,lost:udpLost,time:udpDoneTime},
+    Math.round(loss*100)
+  );
+
+  simRunning=false;
+  document.getElementById('start-btn').disabled=false;
+}
+
+/* ============================================================
+   RESET
+   ============================================================ */
+function resetRace(){
+  simRunning=false;
+  simTimers.forEach(t=>clearTimeout(t));
+  simTimers=[];
+
+  // Clear packets from tracks
+  ['tcp-track','udp-track'].forEach(id=>{
+    const t=document.getElementById(id);
+    t.querySelectorAll('.packet').forEach(p=>p.remove());
+  });
+
+  document.getElementById('hs-overlay').classList.remove('visible');
+
+  // Reset stats
+  tcpSent=tcpAcked=tcpRetrans=udpSent=udpRcvd=udpLost=0;
+  updateStats();
+  document.getElementById('tcp-time').textContent='—';
+  document.getElementById('udp-time').textContent='—';
+
+  // Reset scoreboard
+  ['sc-tcp-del','sc-tcp-ret','sc-tcp-lat','sc-tcp-rel',
+   'sc-udp-del','sc-udp-drop','sc-udp-lat','sc-udp-rel'].forEach(id=>{
+    document.getElementById(id).textContent='—';
+  });
+  document.getElementById('verdict-text').textContent='Run the simulation to see the analysis.';
+
+  // Reset log
+  document.getElementById('event-log').innerHTML=
+    '<div class="log-entry"><span class="log-time">[READY]</span><span class="log-msg sys">Select a scenario and press RUN SIMULATION.</span></div>';
+
+  document.getElementById('start-btn').disabled=false;
+}
+
+/* ============================================================
+   INIT
+   ============================================================ */
+(function init(){
+  const s=SCENARIOS[currentScenario];
+  document.getElementById('tcp-scenario-text').textContent=s.tcpText;
+  document.getElementById('udp-scenario-text').textContent=s.udpText;
+  document.getElementById('tcp-verdict-badge').textContent=s.tcpBadge;
+  document.getElementById('udp-verdict-badge').textContent=s.udpBadge;
+})();
+</script>
+</body>
+</html>
